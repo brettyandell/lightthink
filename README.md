@@ -16,6 +16,10 @@
 lightthink makes Philips Hue lights animate while Claude Code and other AI coding agents
 are thinking, and flash red when a session finishes or needs you.
 
+<p align="center">
+  <img src=".github/assets/lightthink-lights-demo.svg" alt="Six lights alternate between blue, violet, cyan and teal, out of phase, then flash red once and return to normal" width="100%">
+</p>
+
 ## Contents
 
 - [What it does](#what-it-does)
@@ -43,6 +47,10 @@ The effects use the bridge's own CLIP v2 `signaling` feature. The bridge plays t
 effect and restores each light's previous state itself, so lightthink never saves or
 rewrites your colours. A flash is a single request, and no background process stays
 running.
+
+<p align="center">
+  <img src=".github/assets/lightthink-how-it-works.svg" alt="How it works: your agent's prompt hook starts the animation, tool calls keep it alive, and the done or notify hook flashes red once and restores every light" width="100%">
+</p>
 
 ## Requirements
 
@@ -112,6 +120,10 @@ lightthink install      # hooks + the /lightthink command (Claude Code)
 lightthink status
 ```
 
+<p align="center">
+  <img src=".github/assets/lightthink-terminal-install.png" alt="Terminal: lightthink install --agent claude,codex,antigravity installs the hooks and the /lightthink command and prints where each went" width="720">
+</p>
+
 `--bridge` can be left out when only one bridge is configured. `install` accepts
 `--settings PATH` (default `~/.claude/settings.json`), `--python PATH` (the interpreter
 the hooks run with; default the current one) and `--no-skills`.
@@ -168,6 +180,10 @@ lightthink install --agent codex,cursor    # or repeat --agent; also: all, detec
 lightthink uninstall --agent codex
 ```
 
+<p align="center">
+  <img src=".github/assets/lightthink-terminal-agents.png" alt="Terminal: lightthink agents lists Claude Code, Codex, Copilot CLI, Gemini CLI, Cursor and Antigravity with whether each is detected and its hooks file" width="720">
+</p>
+
 Without `--agent`, `install` and `uninstall` act on Claude Code only, as in 1.0. Sessions
 from different tools never collide, and `lightthink switch on|off --all` covers every
 tool; the per-session `/lightthink` command stays Claude Code only.
@@ -203,6 +219,11 @@ Both of those configs then hold the bridge keys too.
 ```bash
 lightthink dashboard-setup     # registers the hue-lights MCP server with Claude Code
 ```
+
+<p align="center">
+  <img src=".github/assets/lightthink-dashboard.png" alt="The inline dashboard: two bridges with rooms and a zone, each light with its colour, brightness and an on/off switch (demo data)" width="720">
+</p>
+<p align="center"><sub>Demo data. The view as it renders inline in Claude.</sub></p>
 
 This needs the `claude` CLI on PATH. `--python PATH` picks the interpreter the server
 runs with.
