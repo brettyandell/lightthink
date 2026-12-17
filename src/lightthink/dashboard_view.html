@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hue lights</title>
+<!--HUE_BOOT-->
+<style>
+:root {
+  --bg: transparent; --card: #ffffff; --card-2: #f4f4f2; --text: #1a1a19; --muted: #6b6a66; --faint: #a3a29d;
+  --line: rgba(0,0,0,.08); --track: #d9d8d3; --knob: #ffffff; --live: #2fb36b; --warn: #d99a1e; --bad: #d4513d;
+  --radius: 18px; --font: ui-sans-serif, -apple-system, "Segoe UI", system-ui, sans-serif;
+}
+:root[data-theme="dark"] {
+  --card: #1f1f1e; --card-2: #2a2a28; --text: #f2f1ec; --muted: #a8a7a1; --faint: #6d6c67;
+  --line: rgba(255,255,255,.08); --track: #4a4945; --knob: #f6f5f1;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --card: #1f1f1e; --card-2: #2a2a28; --text: #f2f1ec; --muted: #a8a7a1; --faint: #6d6c67;
+    --line: rgba(255,255,255,.08); --track: #4a4945; --knob: #f6f5f1;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; }
+.wrap { padding: 4px 2px 10px; }
+.top { display: flex; align-items: center; gap: 10px; margin: 2px 4px 12px; flex-wrap: wrap; }
+.top h1 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+.pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--card-2); color: var(--muted); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+.pill.live .dot { background: var(--live); animation: beat 2s ease-in-out infinite; }
+.pill.warn .dot { background: var(--warn); }
+.pill.bad .dot { background: var(--bad); }
+@keyframes beat { 0%,100% { box-shadow: 0 0 0 0 rgba(47,179,107,.55); } 50% { box-shadow: 0 0 0 5px rgba(47,179,107,0); } }
+.count { margin-left: auto; color: var(--muted); font-size: 13px; }
+.bridge { margin: 14px 0 6px; }
+.bridge-head { display: flex; align-items: baseline; gap: 8px; margin: 0 4px 8px; }
+.bridge-head h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.bridge-head .sub { color: var(--muted); font-size: 12px; }
+.bridge-head .err { color: var(--bad); font-size: 12px; }
+.label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin: 12px 6px 6px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+.card { background: var(--card); border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); }
+.head { position: relative; display: flex; align-items: center; gap: 10px; padding: 14px 14px 14px 16px; cursor: pointer; user-select: none; }
+.head .glow { position: absolute; inset: 0; opacity: 0; transition: opacity .5s ease, background .6s ease; pointer-events: none; }
+.card.lit .head .glow { opacity: .42; }
+.head > :not(.glow) { position: relative; }
+.gname { font-weight: 600; font-size: 15px; }
+.gsub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.card.lit .gsub { color: var(--text); opacity: .75; }
+.chev { width: 18px; height: 18px; color: var(--muted); transition: transform .25s ease; flex: none; }
+.card.open .chev { transform: rotate(90deg); }
+.gtext { flex: 1; min-width: 0; }
+.rows { display: none; border-top: 1px solid var(--line); }
+.card.open .rows { display: block; }
+.card.open.opening .rows { animation: drop .22s ease; }
+@keyframes drop { from { transform: translateY(-6px); } to { transform: none; } }
+.row { display: flex; align-items: center; gap: 12px; padding: 9px 14px 9px 16px; }
+.row + .row { border-top: 1px solid var(--line); }
+.bulb { width: 34px; height: 34px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--card-2); transition: background .5s ease, box-shadow .5s ease; }
+.bulb svg { width: 18px; height: 18px; color: var(--faint); transition: color .4s ease; }
+.row.on .bulb svg { color: rgba(0,0,0,.55); }
+.lname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lsub { color: var(--muted); font-size: 12px; }
+.row.unreach .lname, .row.unreach .bulb { opacity: .45; }
+.row.unreach .lsub { color: var(--warn); }
+.sw { position: relative; flex: none; width: 50px; height: 30px; border: 0; padding: 0; border-radius: 999px; background: var(--track); cursor: pointer; transition: background .32s ease, transform .12s ease; outline: none; }
+.sw:focus-visible { box-shadow: 0 0 0 3px rgba(80,140,255,.45); }
+.sw:active { transform: scale(.94); }
+.sw .k { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--knob); box-shadow: 0 1px 3px rgba(0,0,0,.28); transition: transform .32s cubic-bezier(.34,1.56,.64,1), width .18s ease; }
+.sw.on .k { transform: translateX(20px); }
+.sw:active .k { width: 30px; }
+.sw.on:active .k { transform: translateX(14px); }
+.sw.busy .k { animation: busy .9s ease-in-out infinite; }
+@keyframes busy { 0%,100% { box-shadow: 0 1px 3px rgba(0,0,0,.28), 0 0 0 0 rgba(255,255,255,.7); } 50% { box-shadow: 0 1px 3px rgba(0,0,0,.28), 0 0 0 6px rgba(255,255,255,0); } }
+.sw.shake { animation: shake .4s ease; }
+@keyframes shake { 20%,60% { transform: translateX(-4px); } 40%,80% { transform: translateX(4px); } }
+.sw.dim { opacity: .45; }
+.sw.big { width: 56px; height: 32px; }
+.sw.big .k { width: 26px; height: 26px; }
+.sw.big.on .k { transform: translateX(24px); }
+.note { margin: 10px 6px 0; font-size: 12px; color: var(--muted); min-height: 16px; transition: color .3s; }
+/* Kept in view at the bottom of the frame, so a note about a switch far down the list is seen. */
+.note.shown { position: sticky; bottom: 0; padding: 6px 10px; border-radius: 10px; background: var(--card-2); box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+.note.err { color: var(--bad); }
+.ask { margin-left: 6px; font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card-2); color: var(--text); cursor: pointer; }
+.head:focus-visible { outline: 2px solid rgba(80,140,255,.6); outline-offset: -2px; }
+.empty { padding: 18px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Lights</h1>
+    <span class="pill" id="status" role="status" aria-live="polite"><span class="dot"></span><span id="status-text">Connecting</span></span>
+    <span class="count" id="count"></span>
+  </div>
+  <div id="bridges"></div>
+  <div class="note" id="note" role="status" aria-live="polite"><span id="note-text"></span> <button type="button" class="ask" id="ask" hidden>Ask Claude to do it</button></div>
+</div>
+<script>
+(function () {
+  'use strict';
+  var BOOT = JSON.parse(document.getElementById('hue-boot').textContent);
+  var PROTOCOL = '2026-01-26';
+  var POLL_MS = 1000, POLL_HIDDEN_MS = 10000, PENDING_MS = 20000;
+  var BULB = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2V16h5v-.2c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3z"/></svg>';
+  var CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+
+  // ---------- host bridge (MCP Apps JSON-RPC over postMessage) ----------
+  var pending = {}, nextId = 1, hostCaps = {}, hostOk = false;
+  function post(m) { window.parent.postMessage(m, '*'); }
+  function request(method, params, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      var id = nextId++;
+      var t = setTimeout(function () {
+        if (!pending[id]) return;
+        delete pending[id];
+        var e = new Error(method + ': no answer from the host'); e.timeout = true; reject(e);
+      }, timeoutMs || 10000);
+      pending[id] = { resolve: resolve, reject: reject, t: t };
+      post({ jsonrpc: '2.0', id: id, method: method, params: params || {} });
+    });
+  }
+  function notify(method, params) { post({ jsonrpc: '2.0', method: method, params: params || {} }); }
+
+  // ---------- diagnostics: tell the server what this view saw ----------
+  // Sent as a tools/call of hue_view_event, so a click that dies inside the view still
+  // reaches the log.
+  var evtWindow = 0, evtCount = 0;
+  function report(name, detail) {
+    if (!BOOT.evtPrefix || window.parent === window) return;
+    var now = Date.now();
+    if (now - evtWindow > 60000) { evtWindow = now; evtCount = 0; }
+    if (++evtCount > 40) return;  // never flood the host or the log
+    detail = String(detail == null ? '' : detail).slice(0, 160);
+    // A tools/call of the app-only hue_view_event tool first (the channel switches use); a read
+    // of a one-time event resource only if the host refuses the tool call outright.
+    request('tools/call', { name: 'hue_view_event', arguments: { token: BOOT.token, name: name, detail: detail } }, 5000)
+      .then(null, function (err) {
+        if (err && err.timeout) return;  // it may still arrive; never send it twice
+        var uri = BOOT.evtPrefix + [BOOT.token, name, detail,
+          now.toString(36) + Math.random().toString(36).slice(2, 7)].map(encodeURIComponent).join('/');
+        return request('resources/read', { uri: uri }, 5000);
+      }).then(null, function () {});
+  }
+  function describe(t) {
+    if (!t || !t.tagName) return String(t);
+    var s = t.tagName.toLowerCase() + (t.className && typeof t.className === 'string' ? '.' + t.className.trim().split(/\s+/).join('.') : '');
+    var sw = t.closest && t.closest('.sw');
+    if (sw) s += ' in ' + (sw.getAttribute('aria-label') || 'switch');
+    return s;
+  }
+  ['pointerdown', 'mousedown', 'click', 'keydown'].forEach(function (type) {
+    document.addEventListener(type, function (ev) {
+      if (type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ') return;
+      report(type, describe(ev.target) + (ev.isTrusted ? '' : ' (synthetic)'));
+    }, true);
+  });
+  window.addEventListener('message', function (ev) {
+    if (ev.source !== window.parent) return;
+    var m = ev.data;
+    if (!m || m.jsonrpc !== '2.0') return;
+    if (m.method) {
+      if (m.method === 'ui/notifications/host-context-changed') applyContext(m.params);
+      else if (m.id !== undefined) post({ jsonrpc: '2.0', id: m.id, result: {} });
+      return;
+    }
+    var p = pending[m.id];
+    if (!p) return;
+    delete pending[m.id]; clearTimeout(p.t);
+    if (m.error) p.reject(new Error(m.error.message || 'host error')); else p.resolve(m.result);
+  });
+  function applyContext(ctx) {
+    if (ctx && (ctx.theme === 'dark' || ctx.theme === 'light')) document.documentElement.setAttribute('data-theme', ctx.theme);
+  }
+  var lastH = 0;
+  function reportSize() {
+    if (!hostOk) return;  // nothing to tell before the handshake; the first report follows it
+    var h = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    if (h && h !== lastH) { lastH = h; notify('ui/notifications/size-changed', { height: h }); }
+  }
+  var inFrame = window.parent && window.parent !== window;  // opened directly, there is no host to talk to
+  var ready = !inFrame ? Promise.resolve() : request('ui/initialize', { protocolVersion: PROTOCOL, appInfo: { name: 'Hue lights', version: BOOT.version }, appCapabilities: {} }, 8000)
+    .then(function (res) {
+      hostCaps = (res && res.hostCapabilities) || {};
+      applyContext(res && res.hostContext);
+      notify('ui/notifications/initialized');
+      hostOk = true;
+      report('handshake', 'ok; serverTools=' + !!hostCaps.serverTools);
+    }, function (e) { hostOk = false; report('handshake', 'failed: ' + (e && e.message)); });
+
+  // ---------- state ----------
+  var state = BOOT.state, lastAt = state.at || 0, live = false, failStreak = 0;
+  var openCards = {};       // group key -> open?
+  var optimistic = {};      // "bridge:rid" -> { on, until }
+  var uid = 0;
+  var structureKey = '';
+  var els = { lightRows: {}, groupCards: {} };
+
+  function lightKey(b, rid) { return b + ':' + rid; }
+  function color(rgb, a) { return 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + (a == null ? 1 : a) + ')'; }
+  function trackColor(rgb) {
+    // A near-white light would give a white track under a white knob: darken it.
+    var lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+    if (lum < 0.72) return color(rgb);
+    return 'rgb(' + rgb.map(function (c) { return Math.round(c * 0.62); }).join(',') + ')';
+  }
+  function safeLabel(s) { return String(s).replace(/[\u0000-\u001f"'`<>]/g, '').slice(0, 40); }
+  function effectiveOn(bKey, rid, l) {
+    var o = optimistic[lightKey(bKey, rid)];
+    if (o && Date.now() < o.until && o.on !== l.on) return o.on;
+    if (o && (o.on === l.on || Date.now() >= o.until)) delete optimistic[lightKey(bKey, rid)];
+    return l.on;
+  }
+
+  // ---------- rendering: build once per structure, then update in place ----------
+  function structureOf(s) {
+    return JSON.stringify(s.bridges.map(function (b) {
+      return [b.key, b.groups.map(function (g) { return [g.id, g.light_ids.join(',')]; }), Object.keys(b.lights).sort().join(',')];
+    }));
+  }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function makeSwitch(big, label) {
+    var b = el('button', 'sw' + (big ? ' big' : ''));
+    b.type = 'button'; b.setAttribute('role', 'switch'); b.setAttribute('aria-label', label);
+    b.appendChild(el('span', 'k'));
+    return b;
+  }
+
+  function build() {
+    var root = document.getElementById('bridges');
+    root.textContent = '';
+    els = { lightRows: {}, groupCards: {}, bridgeHeads: {} };
+    state.bridges.forEach(function (b) {
+      var sec = el('section', 'bridge');
+      var head = el('div', 'bridge-head');
+      head.appendChild(el('h2', null, b.name + ' bridge'));
+      var sub = el('span', 'sub'); head.appendChild(sub);
+      var err = el('span', 'err'); head.appendChild(err);
+      sec.appendChild(head);
+      els.bridgeHeads[b.key] = { sub: sub, err: err };
+      var inGroup = {};
+      ['room', 'zone'].forEach(function (type) {
+        var groups = b.groups.filter(function (g) { return g.type === type && g.light_ids.length; });
+        if (type === 'room') {
+          var orphans = Object.keys(b.lights).filter(function (rid) {
+            return !b.groups.some(function (g) { return g.type === 'room' && g.light_ids.indexOf(rid) >= 0; });
+          });
+          if (orphans.length) groups = groups.concat([{ id: '_other', type: 'room', name: 'Other lights', grouped_light: null, light_ids: orphans }]);
+        }
+        if (!groups.length) return;
+        sec.appendChild(el('div', 'label', type === 'room' ? 'Rooms' : 'Zones'));
+        var grid = el('div', 'grid');
+        groups.forEach(function (g) { grid.appendChild(buildCard(b, g)); });
+        sec.appendChild(grid);
+      });
+      root.appendChild(sec);
+    });
+  }
+
+  function buildCard(b, g) {
+    var gk = b.key + '/' + g.id;
+    if (!(gk in openCards)) openCards[gk] = g.type === 'room';
+    var card = el('div', 'card' + (openCards[gk] ? ' open' : ''));
+    var head = el('div', 'head');
+    head.appendChild(el('div', 'glow'));
+    head.insertAdjacentHTML('beforeend', CHEV);
+    var txt = el('div', 'gtext');
+    var gname = el('div', 'gname', g.name);
+    txt.appendChild(gname);
+    var gsub = el('div', 'gsub'); txt.appendChild(gsub);
+    head.appendChild(txt);
+    var rowsId = 'rows-' + (++uid);
+    head.setAttribute('role', 'button');
+    head.setAttribute('tabindex', '0');
+    head.setAttribute('aria-controls', rowsId);
+    head.setAttribute('aria-expanded', openCards[gk] ? 'true' : 'false');
+    var gsw = null;
+    if (g.grouped_light) {
+      gsw = makeSwitch(true, 'Switch ' + g.name);
+      gsw.addEventListener('click', function (ev) { ev.stopPropagation(); toggleGroup(b.key, g.id, gsw); });
+      gsw.addEventListener('keydown', function (ev) { ev.stopPropagation(); });
+      head.appendChild(gsw);
+    }
+    function flip() {
+      openCards[gk] = !openCards[gk];
+      card.classList.toggle('opening', openCards[gk]);  // fade in only when the user opens it
+      card.classList.toggle('open', openCards[gk]);
+      head.setAttribute('aria-expanded', openCards[gk] ? 'true' : 'false');
+    }
+    head.addEventListener('click', flip);
+    head.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); flip(); }
+    });
+    card.appendChild(head);
+    var rows = el('div', 'rows');
+    rows.id = rowsId;
+    g.light_ids.forEach(function (rid) {
+      var l = b.lights[rid];
+      if (!l) return;
+      var row = el('div', 'row');
+      var bulb = el('div', 'bulb'); bulb.innerHTML = BULB; row.appendChild(bulb);
+      var mid = el('div', 'lname');
+      var nm = el('div', null, l.name); var sub = el('div', 'lsub');
+      mid.appendChild(nm); mid.appendChild(sub); row.appendChild(mid);
+      var sw = makeSwitch(false, 'Switch ' + l.name);
+      sw.addEventListener('click', function () { toggleLight(b.key, rid, sw); });
+      row.appendChild(sw);
+      rows.appendChild(row);
+      var k = lightKey(b.key, rid);
+      (els.lightRows[k] = els.lightRows[k] || []).push({ row: row, bulb: bulb, sub: sub, sw: sw, nm: nm });
+    });
+    card.appendChild(rows);
+    els.groupCards[gk] = { card: card, glow: head.firstChild, gsub: gsub, gsw: gsw, gname: gname, b: b.key, g: g };
+    return card;
+  }
+
+  function update() {
+    var sk = structureOf(state);
+    if (sk !== structureKey) { structureKey = sk; build(); }
+    var total = 0, onCount = 0;
+    state.bridges.forEach(function (b) {
+      var bOn = 0, bUnr = 0;
+      Object.keys(b.lights).forEach(function (rid) {
+        var l = b.lights[rid], on = effectiveOn(b.key, rid, l);
+        total++; if (on && l.reachable) { onCount++; bOn++; } if (!l.reachable) bUnr++;
+        (els.lightRows[lightKey(b.key, rid)] || []).forEach(function (r) {
+          r.row.classList.toggle('on', on && l.reachable);
+          r.row.classList.toggle('unreach', !l.reachable);
+          r.bulb.style.background = on && l.reachable ? color(l.rgb) : '';
+          r.bulb.style.boxShadow = on && l.reachable ? '0 0 14px ' + color(l.rgb, .55) : '';
+          r.sub.textContent = !l.reachable ? 'Unreachable' : on ? l.bri + '%' : 'Off';
+          var shown = on && l.reachable;  // an unreachable light's last state is not its real state
+          r.sw.classList.toggle('on', shown);
+          r.sw.classList.toggle('dim', !l.reachable);
+          r.sw.setAttribute('aria-checked', shown ? 'true' : 'false');
+          r.sw.setAttribute('aria-disabled', l.reachable ? 'false' : 'true');
+          r.sw.style.background = shown ? trackColor(l.rgb) : '';
+          if (r.nm.textContent !== l.name) { r.nm.textContent = l.name; r.sw.setAttribute('aria-label', 'Switch ' + l.name); }
+        });
+      });
+      var h = els.bridgeHeads[b.key];
+      if (h) {
+        h.sub.textContent = bOn + ' of ' + Object.keys(b.lights).length + ' on' + (bUnr ? ' · ' + bUnr + ' unreachable' : '');
+        h.err.textContent = b.online ? '' : 'Offline: ' + (b.error || 'not reachable');
+      }
+    });
+    Object.keys(els.groupCards).forEach(function (gk) {
+      var c = els.groupCards[gk], b = bridgeOf(c.b), g = groupOf(b, c.g.id) || c.g, ids = g.light_ids, on = 0, cols = [], first = null;
+      ids.forEach(function (rid) {
+        var l = b.lights[rid]; if (!l) return;
+        if (effectiveOn(b.key, rid, l) && l.reachable) { on++; cols.push(color(l.rgb)); if (!first) first = l.rgb; }
+      });
+      if (c.gname.textContent !== g.name) {
+        c.gname.textContent = g.name;
+        if (c.gsw) c.gsw.setAttribute('aria-label', 'Switch ' + g.name);
+      }
+      c.card.classList.toggle('lit', on > 0);
+      c.glow.style.background = cols.length > 1 ? 'linear-gradient(110deg,' + cols.slice(0, 6).join(',') + ')' : (cols[0] || 'transparent');
+      c.gsub.textContent = on ? (on === ids.length ? 'All lights on' : on + ' of ' + ids.length + ' lights on') : 'All off';
+      if (c.gsw && !c.gsw.classList.contains('busy')) {
+        c.gsw.classList.toggle('on', on > 0);
+        c.gsw.setAttribute('aria-checked', on > 0 ? 'true' : 'false');
+        c.gsw.style.background = first ? trackColor(first) : '';
+      }
+    });
+    document.getElementById('count').textContent = onCount + ' of ' + total + ' lights on';
+    reportSize();
+  }
+  function bridgeOf(key) { for (var i = 0; i < state.bridges.length; i++) if (state.bridges[i].key === key) return state.bridges[i]; return null; }
+  function groupOf(b, id) {
+    if (!b) return null;
+    for (var i = 0; i < b.groups.length; i++) if (b.groups[i].id === id) return b.groups[i];
+    return null;
+  }
+
+  function setStatus(kind, text) {
+    var s = document.getElementById('status');
+    s.className = 'pill ' + kind;
+    document.getElementById('status-text').textContent = text;
+  }
+  var noteTimer = null, askAction = null;
+  function note(text, isErr, ask) {
+    var n = document.getElementById('note'), a = document.getElementById('ask');
+    document.getElementById('note-text').textContent = text;
+    n.className = 'note shown' + (isErr ? ' err' : '');
+    askAction = ask || null;
+    a.hidden = !ask;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(function () {
+      document.getElementById('note-text').textContent = ''; a.hidden = true; askAction = null;
+      n.className = 'note';
+    }, ask ? 20000 : isErr ? 8000 : 4000);
+  }
+  document.getElementById('ask').addEventListener('click', function () {
+    var act = askAction; askAction = null; this.hidden = true;  // one message per click, never automatic
+    if (act) act().then(function () { note('Asked Claude to do it.'); }, function (e) { note("Couldn't ask Claude: " + e.message, true); });
+  });
+
+  // ---------- live data ----------
+  function contentText(res) {
+    var c = res && res.contents && res.contents[0];
+    if (c && typeof c.text === 'string') return c.text;
+    if (c && typeof c.blob === 'string') return new TextDecoder().decode(Uint8Array.from(atob(c.blob), function (ch) { return ch.charCodeAt(0); }));
+    var t = res && res.content && res.content[0] && res.content[0].text;
+    return typeof t === 'string' ? t : '';
+  }
+  function readState() {
+    var viaRes = request('resources/read', { uri: BOOT.dataUri }, 6000).then(contentText);
+    if (!hostCaps.serverTools) return viaRes;
+    return viaRes.catch(function () { return request('tools/call', { name: 'hue_lights_state', arguments: {} }, 6000).then(contentText); });
+  }
+  var onScreen = true;
+  if (window.IntersectionObserver) new IntersectionObserver(function (e) { onScreen = e[e.length - 1].isIntersecting; }).observe(document.documentElement);
+  function poll() {
+    readState().then(function (text) {
+      var s = JSON.parse(text);
+      if (!s || !s.bridges || typeof s.at !== 'number') throw new Error('bad data');
+      if (s.at < lastAt) return;  // an older answer arrived late
+      lastAt = s.at; state = s; failStreak = 0;
+      if (!live) { live = true; }
+      var anyOff = s.bridges.some(function (b) { return !b.online; });
+      setStatus(anyOff ? 'warn' : 'live', anyOff ? 'Live, a bridge is offline' : 'Live');
+      update();
+    }).catch(function () {
+      failStreak++;
+      setStatus(failStreak > 3 ? 'bad' : 'warn', live ? (failStreak > 3 ? 'Connection lost' : 'Reconnecting') : 'Snapshot');
+    }).then(function () {
+      setTimeout(poll, onScreen && !document.hidden ? POLL_MS : POLL_HIDDEN_MS);
+    });
+  }
+
+  // ---------- switching ----------
+  // Channels, tried in this order: 'tool' (tools/call of hue_set_light)
+  // and 'res-cmd' (a one-time command resource read, which some hosts drop). A chat message is never sent on its
+  // own: when neither channel works, the note offers an "Ask Claude to do it" button.
+  var writeChannel = null;  // the channel that last worked
+  var inflight = {};        // light or group key -> true while its command is out
+  function cmdUri(bKey, kind, id, on) {
+    return BOOT.cmdPrefix + [BOOT.token, bKey, kind, id, on ? 'on' : 'off', Date.now().toString(36) + Math.random().toString(36).slice(2, 7)].map(encodeURIComponent).join('/');
+  }
+  function viaTool(bKey, kind, id, on) {
+    var args = { bridge: bKey, on: on }; args[kind] = id;
+    return request('tools/call', { name: 'hue_set_light', arguments: args }, 10000).then(function (res) {
+      var t = contentText(res);
+      if (!res || res.isError) {
+        // The server answered: this is the bridge's (or server's) definite "no", not a lost message.
+        var e = new Error((t || 'the switch failed').replace(/^Couldn't switch it: /, '')); e.fromBridge = true; throw e;
+      }
+      return t;
+    });
+  }
+  function viaCmd(bKey, kind, id, on) {
+    return request('resources/read', { uri: cmdUri(bKey, kind, id, on) }, 10000).then(function (res) {
+      var body = JSON.parse(contentText(res) || '{}');
+      if (!body.ok) { var e = new Error(body.error || 'the switch failed'); e.fromBridge = true; throw e; }
+      return body.message;
+    });
+  }
+  function askClaude(text) {
+    return function () { return request('ui/message', { role: 'user', content: [{ type: 'text', text: text }] }, 10000); };
+  }
+  function sendSwitch(bKey, kind, id, on) {
+    if (!hostOk) {
+      report('send-error', 'no host connection');
+      return Promise.reject(new Error('this view is not connected to Claude; open it again with the Hue lights tool'));
+    }
+    var learned = writeChannel;
+    var order = learned ? [learned] : ['tool', 'res-cmd'];
+    var runners = { tool: viaTool, 'res-cmd': viaCmd };
+    function attempt(i, lastErr) {
+      if (i >= order.length) {
+        var e = lastErr || new Error('no way to send the switch');
+        e.noChannel = true;
+        return Promise.reject(e);
+      }
+      report('send', order[i] + ' ' + kind + ' ' + id + ' ' + (on ? 'on' : 'off'));
+      return runners[order[i]](bKey, kind, id, on).then(function (msg) {
+        writeChannel = order[i];
+        report('sent', order[i] + ' ok');
+        return { channel: order[i], message: msg };
+      }, function (err) {
+        report('send-error', order[i] + ': ' + (err && err.message) + (err && err.timeout ? ' (timeout)' : ''));
+        if (err && err.fromBridge) throw err;  // a definite "no": another channel won't change it
+        if (err && err.timeout && learned) {
+          // A channel that has worked before went quiet: the switch may still have happened,
+          // so don't send it again elsewhere. The next state read shows what happened.
+          err.message = 'no answer yet; the dashboard will show the result shortly';
+          throw err;
+        }
+        if (learned) { writeChannel = null; learned = null; order = ['tool', 'res-cmd']; return attempt(0, err); }
+        return attempt(i + 1, err);
+      });
+    }
+    return attempt(0);
+  }
+  function failed(err, label, kindWord, on) {
+    var text = "Couldn't switch " + label + ': ' + err.message;
+    if (err.noChannel) {
+      note('This app does not let the view switch lights directly.', true,
+        askClaude('Please turn ' + kindWord + ' "' + safeLabel(label) + '" ' + (on ? 'on' : 'off') + ' with hue_set_light.'));
+    } else {
+      note(text, true);
+    }
+  }
+  function toggleLight(bKey, rid, sw) {
+    var key = lightKey(bKey, rid);
+    if (inflight[key]) { report('toggle-skip', 'busy ' + rid); return; }  // one command per light at a time
+    var b = bridgeOf(bKey), l = b && b.lights[rid];
+    if (!l) { report('toggle-skip', 'unknown light ' + rid); return; }
+    if (!l.reachable) {
+      report('toggle-skip', 'unreachable ' + l.name);
+      note(l.name + ' is unreachable. Check its power or wall switch.', true); shake(sw); return;
+    }
+    report('toggle', 'light ' + l.name);
+    var target = !effectiveOn(bKey, rid, l);
+    inflight[key] = true;
+    optimistic[key] = { on: target, until: Date.now() + PENDING_MS };
+    var rows = els.lightRows[key] || [];
+    rows.forEach(function (r) { r.sw.classList.add('busy'); r.sw.setAttribute('aria-busy', 'true'); });
+    update();
+    sendSwitch(bKey, 'light', rid, target).then(null, function (err) {
+      if (!err.timeout) delete optimistic[key];
+      failed(err, l.name, 'the light', target);
+      rows.forEach(function (r) { shake(r.sw); });
+    }).then(function () {
+      delete inflight[key];
+      rows.forEach(function (r) { r.sw.classList.remove('busy'); r.sw.removeAttribute('aria-busy'); });
+      update();
+    });
+  }
+  function toggleGroup(bKey, gid, sw) {
+    var key = 'group:' + bKey + ':' + gid;
+    if (inflight[key]) { report('toggle-skip', 'busy group ' + gid); return; }
+    var b = bridgeOf(bKey), g = groupOf(b, gid);
+    if (!g) { report('toggle-skip', 'unknown group ' + gid); return; }
+    report('toggle', 'group ' + g.name);
+    var anyOn = g.light_ids.some(function (rid) { var l = b.lights[rid]; return l && l.reachable && effectiveOn(bKey, rid, l); });
+    var target = !anyOn;
+    inflight[key] = true;
+    g.light_ids.forEach(function (rid) { var l = b.lights[rid]; if (l && l.reachable) optimistic[lightKey(bKey, rid)] = { on: target, until: Date.now() + PENDING_MS }; });
+    sw.classList.add('busy'); sw.setAttribute('aria-busy', 'true');
+    update();
+    sendSwitch(bKey, 'group', g.id, target).then(null, function (err) {
+      if (!err.timeout) g.light_ids.forEach(function (rid) { delete optimistic[lightKey(bKey, rid)]; });
+      failed(err, g.name, 'the ' + g.type, target);
+      shake(sw);
+    }).then(function () { delete inflight[key]; sw.classList.remove('busy'); sw.removeAttribute('aria-busy'); update(); });
+  }
+  function shake(sw) { sw.classList.remove('shake'); void sw.offsetWidth; sw.classList.add('shake'); }
+
+  // ---------- start ----------
+  setStatus('', 'Snapshot');
+  update();
+  if (window.ResizeObserver) new ResizeObserver(reportSize).observe(document.documentElement);
+  ready.then(function () {
+    lastH = 0;  // always send the first real height right after the handshake
+    reportSize();
+    if (hostOk) poll(); else setStatus('bad', 'Snapshot (no host connection)');
+  });
+})();
+</script>
+</body>
+</html>
