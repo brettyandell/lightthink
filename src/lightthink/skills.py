@@ -1,7 +1,7 @@
 """The /lightthink slash command, installed as a skill for Claude Code
 (~/.claude/skills) and Antigravity (~/.gemini/config/skills). Both apps turn a skill folder
 into a /<name> command. In Claude Code the skill switches only the session it runs in
-(`switch --session ${CLAUDE_SESSION_ID}`); in Antigravity, which doesn't drive the lights,
+(`switch --session ${CLAUDE_SESSION_ID}`); in Antigravity, which has no session id to pass,
 it shows status or flips the all-sessions switch when asked to."""
 import os
 import shutil
@@ -45,16 +45,16 @@ Other sessions keep their lights.
 Do not run any other command, change any lights or edit any config files.
 """
 
-# The lights follow Claude Code sessions only; an Antigravity conversation never animates
-# them, so there is no per-session switch to flip here.
+# Antigravity conversations drive the lights only when its hooks are installed
+# (`lightthink install --agent antigravity`); either way there is no per-session switch here.
 ANTIGRAVITY_BODY = """{managed}
 
 # lightthink (status and all-sessions switch)
 
-The Hue "thinking lights" follow **Claude Code** sessions: the colour animation while one
-works and the red flash when it finishes or needs input. Antigravity conversations don't
-drive them, so this command can't switch a single session off from here. To do that, type
-`/lightthink off` inside that Claude Code session.
+The Hue "thinking lights" show the colour animation while an AI coding session works and
+the red flash when it finishes or needs input. Antigravity conversations drive them only if
+lightthink's Antigravity hooks are installed. This command can't switch a single session off
+from here; in Claude Code, type `/lightthink off` inside that session.
 
 ## What to do
 

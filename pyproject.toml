@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lightthink"
-version = "1.0.0"
+version = "1.1.0"
 description = "Philips Hue lights that animate while Claude Code is thinking and flash when a session needs you."
 readme = "README.md"
 requires-python = ">=3.9"

@@ -8,8 +8,8 @@ its path; otherwise leave `<SOURCE>` as it is and the agent clones the repositor
 ---
 
 Install the tool **lightthink** on this computer. It makes Philips Hue lights show a
-colour animation while a Claude Code session is thinking, and flash red when a session
-finishes or needs me. It also adds a `/lightthink` command to Claude Code and
+colour animation while a Claude Code session (or another AI coding agent I choose) is
+thinking, and flash red when a session finishes or needs me. It also adds a `/lightthink` command to Claude Code and
 Antigravity. In Claude Code, that command turns the lights on or off for that one
 session.
 
@@ -22,8 +22,8 @@ start.
 - Bridge application keys are secrets. Never print them in the chat or in logs, and
   never write them anywhere except the tool's own config. Mask them as the first 4
   characters plus `...` if you must refer to one.
-- Don't edit `~/.claude/settings.json` or Antigravity's config by hand. The tool's own
-  commands change them and back them up first.
+- Don't edit `~/.claude/settings.json`, Antigravity's config or any other agent's hook
+  or settings file by hand. The tool's own commands change them and back them up first.
 - Don't delete or change anything in the source folder, and don't delete any key file I
   provide.
 - Stop and ask me whenever a step needs my choice or a physical action (such as pressing
@@ -87,6 +87,14 @@ start.
    Antigravity is set up, for Antigravity. Show me what it printed. Then run
    `CTL switch status`; it should report ON.
 
+   **Other AI coding agents (optional).** Run `CTL agents` and show me which tools it
+   lists as detected and the hooks file each would use. Ask me which of them, if any,
+   should drive the lights too, and tell me their status from `docs/AI-TOOLS.md`
+   (Antigravity tested with its CLI on Windows; Codex, Copilot CLI, Gemini CLI and Cursor unit tests only).
+   For the ones I pick, run `CTL install --agent <name>[,<name>...]`, show me what it
+   printed, and run `CTL status` to check the hooks are listed for each. If I picked
+   Codex, tell me to run `/hooks` in Codex once and approve lightthink's hooks.
+
 9. **Optional: Hue MCP servers.** Ask me whether I want Claude Code and Antigravity to
    get tools for controlling the lights directly. If yes, run `CTL mcp-setup`, adding
    `--python <path to Python 3.10+>` if the default Python is older. Then confirm with
@@ -105,10 +113,10 @@ start.
     - the test results.
 
     Then remind me:
-    - start a **new** Claude Code session so the hooks load, and restart Antigravity if
-      the command doesn't appear there;
-    - the lights follow **Claude Code** sessions only. Antigravity conversations don't
-      drive them;
+    - start a **new** Claude Code session so the hooks load, and restart Antigravity (and
+      any other agent I picked) so it loads its hooks and the command;
+    - the lights follow Claude Code sessions, plus the other agents I picked, if any;
+      `CTL uninstall --agent <name>` removes an agent's hooks again;
     - `/lightthink off` in a Claude Code session turns them off for that session only.
-      `CTL switch off --all` turns them off everywhere;
+      `CTL switch off --all` turns them off everywhere, for every agent;
     - if any key file I gave you should be deleted, I'll do that myself.

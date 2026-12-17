@@ -13,8 +13,8 @@
 
 </div>
 
-lightthink makes Philips Hue lights animate while Claude Code is thinking, and flash red
-when a session finishes or needs you.
+lightthink makes Philips Hue lights animate while Claude Code and other AI coding agents
+are thinking, and flash red when a session finishes or needs you.
 
 ## Contents
 
@@ -22,6 +22,7 @@ when a session finishes or needs you.
 - [Requirements](#requirements)
 - [Setup](#setup)
 - [The lightthink command](#the-lightthink-command)
+- [Other AI coding agents](#other-ai-coding-agents)
 - [Hue MCP servers](#hue-mcp-servers)
 - [Inline lights dashboard](#inline-lights-dashboard)
 - [Configuration](#configuration)
@@ -46,7 +47,8 @@ running.
 ## Requirements
 
 - A Philips Hue Bridge with CLIP v2 (the square Bridge v2).
-- Claude Code. The `/lightthink` command can also be installed in Antigravity.
+- Claude Code, or one of the [other AI coding agents](#other-ai-coding-agents). The
+  `/lightthink` command can also be installed in Antigravity.
 - Python 3.9 or newer for the hooks. The optional `mcp-setup` step needs Python 3.10+.
 - No third-party Python packages: standard library only.
 
@@ -106,7 +108,7 @@ lightthink use-group "Desk Lights" --bridge bedroom
 lightthink test think
 lightthink test stop
 lightthink test alert
-lightthink install      # hooks + the /lightthink command
+lightthink install      # hooks + the /lightthink command (Claude Code)
 lightthink status
 ```
 
@@ -144,8 +146,9 @@ session ends (`SessionEnd`); a stale one is cleared after at most a week, the ne
 session is switched off. In Claude Code the command is pre-allowed when `lightthink` is on
 PATH; otherwise Claude Code asks once.
 
-**In Antigravity**, which doesn't drive the lights, the command shows the status, and
-switches every session on or off only if you explicitly ask for "all".
+**In Antigravity**, the command shows the status, and switches every session on or off
+only if you explicitly ask for "all". It has no per-session mode there. Other agents get
+no command; use the master switch below.
 
 **All sessions at once** (the master switch): `lightthink switch on|off|toggle --all`,
 or the shortcuts `lightthink on`, `off` and `toggle`. `lightthink switch status` shows
@@ -153,6 +156,32 @@ the master switch and how many sessions are off individually.
 
 Use `install --no-skills` to skip the command. `uninstall` removes it, but leaves alone
 a skill of the same name that it didn't create.
+
+## Other AI coding agents
+
+From 1.1.0, the same lights can follow OpenAI Codex, GitHub Copilot CLI, Gemini CLI,
+Cursor and Antigravity as well as Claude Code:
+
+```bash
+lightthink agents                          # each tool, detected or not, and its hooks file
+lightthink install --agent codex,cursor    # or repeat --agent; also: all, detected, claude
+lightthink uninstall --agent codex
+```
+
+Without `--agent`, `install` and `uninstall` act on Claude Code only, as in 1.0. Sessions
+from different tools never collide, and `lightthink switch on|off --all` covers every
+tool; the per-session `/lightthink` command stays Claude Code only.
+
+| Tool | Status (2026-12-16) |
+| --- | --- |
+| Claude Code | Tested |
+| Antigravity | Tested: Antigravity CLI 1.5.30 on Windows (IDE not yet) |
+| Codex, Copilot CLI, Gemini CLI, Cursor | Unit tests only\* |
+
+\* The tool is not installed on the test machine.
+
+Each tool's hooks file, event mapping, limitations (some have no "needs you" event) and
+removal steps are in [docs/AI-TOOLS.md](docs/AI-TOOLS.md).
 
 ## Hue MCP servers
 
@@ -251,7 +280,8 @@ to `hook.log` in the config folder.
 
 ## How it works
 
-`install` adds five hooks to Claude Code, each running `hook.py` in one mode:
+`install` adds five hooks to Claude Code, each running `hook.py` in one mode (other
+agents map their own events onto the same modes; see [docs/AI-TOOLS.md](docs/AI-TOOLS.md)):
 
 - **`UserPromptSubmit` (think):** marks the session working; a detached worker sends one
   `alternating` signal per light, paced at 10 per second.
@@ -292,8 +322,10 @@ waits `timeout_s` and later ones take about 210 ms.
   conversation to switch a light, or use the Hue app.
 - **The dashboard view only renders while the session is on screen in the desktop
   app.** It is not a background panel.
-- **Only Claude Code sessions drive the lights.** Antigravity gets the `/lightthink`
-  command and the MCP servers, but its conversations don't animate or flash anything.
+- **Other AI coding agents:** Antigravity's hooks were tested with Antigravity CLI 1.5.30 on
+  Windows (the IDE uses the same file but was not tried); Codex, Copilot CLI, Gemini CLI and
+  Cursor are covered by unit tests only.
+  Cursor and Antigravity have no notification event, so no flash when they need you. See [docs/AI-TOOLS.md](docs/AI-TOOLS.md).
 - **macOS and Linux** are covered by CI tests only, not by use with a real bridge.
 - `discover` uses the Philips discovery service, so it needs internet access. Without it,
   pass the bridge's address to `pair --host`.
@@ -311,7 +343,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md) and the
 
 [MIT](LICENSE).
 
-Not affiliated with Philips, Signify or Anthropic; Philips Hue and Claude Code are
-trademarks of their owners.
+Not affiliated with Philips, Signify, Anthropic, OpenAI, GitHub, Google or Cursor
+(Anysphere); all product names are trademarks of their owners.
 
 <sub>Created by <a href="https://github.com/brettyandell">Brett Yandell</a></sub>

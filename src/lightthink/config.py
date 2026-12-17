@@ -40,11 +40,31 @@ def config_dir():
         return override
     if os.name == "nt":
         base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+        if not os.path.isfile(os.path.join(base, APP, "config.json")):
+            packaged = _claude_desktop_dir()
+            if packaged:
+                return packaged
     elif sys.platform == "darwin":
         base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
     else:
         base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
     return os.path.join(base, APP)
+
+
+def _claude_desktop_dir():
+    """Claude Desktop for Windows is a packaged (MSIX) app: files that a Claude Code session
+    inside it writes under %APPDATA% really land in the package's LocalCache folder, and only
+    packaged processes see them at %APPDATA%. Other tools (Antigravity, Codex, a plain
+    terminal) look in the real %APPDATA% and find nothing. If the real folder has no config
+    but exactly one Claude package folder does, use that one, so every tool shares it."""
+    local = os.environ.get("LOCALAPPDATA")
+    if not local:
+        return None
+    import glob
+
+    found = [os.path.dirname(c) for c in glob.glob(os.path.join(
+        local, "Packages", "Claude_*", "LocalCache", "Roaming", APP, "config.json"))]
+    return found[0] if len(found) == 1 else None
 
 
 def config_path():

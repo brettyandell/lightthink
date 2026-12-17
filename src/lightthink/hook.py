@@ -39,6 +39,34 @@ def _read_event():
         return {}
 
 
+# Session id field names used by the supported agents' hook payloads.
+_SID_KEYS = ("session_id", "sessionId", "conversationId", "conversation_id", "thread-id", "thread_id")
+
+
+def session_key(event, agent=None):
+    """The session id from any supported agent's hook payload. Ids from agents other than
+    Claude Code are prefixed with the agent name, so two tools can never share a session.
+    Claude Code ids stay bare, because /lightthink passes ${CLAUDE_SESSION_ID} as is."""
+    sid = None
+    for k in _SID_KEYS:
+        v = event.get(k) if isinstance(event, dict) else None
+        if isinstance(v, (str, int)) and not isinstance(v, bool) and str(v):
+            sid = str(v)
+            break
+    if sid is None:
+        return None
+    return sid if agent in (None, "", "claude") else "%s:%s" % (agent, sid)
+
+
+def split_mode(mode):
+    """``think@codex`` -> (``think``, ``codex``); ``think`` -> (``think``, None)."""
+    mode = mode or ""
+    if "@" in mode:
+        m, a = mode.split("@", 1)
+        return m, (a or None)
+    return mode, None
+
+
 def _interpreter():
     # From a venv, sys.executable is a launcher that re-spawns the real interpreter; use the
     # base one directly (stdlib only, so the venv is not needed) to avoid a console window.
@@ -146,6 +174,8 @@ def _maybe_spawn_think(ctx, label):
 def run(mode, generation=None):
     import time
 
+    mode, agent = split_mode(mode)
+
     from lightthink import effects, sessions, state
 
     from lightthink import config
@@ -157,20 +187,20 @@ def run(mode, generation=None):
     think_on = eff.get("think_enabled", True)
 
     event = _read_event() if mode in ("think", "tick", "done", "notify", "end") else {}
-    if event and sessions.is_disabled(event.get("session_id")):
+    sid = session_key(event, agent)
+    if event and sessions.is_disabled(sid):
         # `/lightthink off` in this session: it neither animates nor flashes.
         if mode == "end":
-            sessions.set_disabled(event.get("session_id"), False)
-            sessions.mark_done(event.get("session_id"))
+            sessions.set_disabled(sid, False)
+            sessions.mark_done(sid)
         return
 
     if mode == "think":
-        sessions.mark_active(event.get("session_id"))
+        sessions.mark_active(sid)
         if think_on:
             _maybe_spawn_think(ctx, "think")
 
     elif mode == "tick":
-        sid = event.get("session_id")
         # exists(), not age: a session back from a long pause is revived by its tool call;
         # after Stop the marker is gone, so late tool events can't recreate it.
         if sessions.exists(sid) and sessions.touch(sid) and think_on:
@@ -179,7 +209,7 @@ def run(mode, generation=None):
 
     elif mode in ("done", "notify", "end"):
         if mode in ("done", "end"):
-            sessions.mark_done(event.get("session_id"))
+            sessions.mark_done(sid)
         _best_effort(mode, state.bump_generation)  # running workers stop before sending more
         new_gen = state.generation()
         still_working = think_on and sessions.active_count(ctx.max_age) > 0

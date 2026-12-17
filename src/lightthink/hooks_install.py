@@ -60,6 +60,7 @@ def strip(settings):
         if not isinstance(groups, list):
             continue
         new_groups = []
+        touched = False
         for group in groups:
             inner = group.get("hooks") if isinstance(group, dict) else None
             if not isinstance(inner, list):
@@ -69,16 +70,16 @@ def strip(settings):
             if len(kept) == len(inner):
                 new_groups.append(group)
                 continue
-            changed = True
+            changed = touched = True
             if kept:
                 g = dict(group)
                 g["hooks"] = kept
                 new_groups.append(g)
-        if new_groups:
+        if new_groups or not touched:
             hooks[event] = new_groups
         else:
             del hooks[event]
-    if not hooks:
+    if not hooks and changed:
         del settings["hooks"]
     return changed
 

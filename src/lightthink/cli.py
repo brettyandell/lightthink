@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from lightthink import __version__, config, effects, fsutil, hooks_install
+from lightthink import __version__, agents, config, effects, fsutil, hooks_install
 from lightthink.bridge import Bridge, HueError, discover, pair
 
 
@@ -245,36 +245,115 @@ def cmd_create_zone(args):
     return 0
 
 
+AGENT_CHOICES = ("claude",) + agents.ADAPTERS  # adapter modules themselves load lazily
+
+
+def _selected_agents(args):
+    """Names from --agent (repeatable, comma lists; `all`, `detected`), claude first.
+    No --agent means claude only, as before multi-agent support."""
+    raw = [n.strip().lower() for v in (getattr(args, "agent", None) or ["claude"]) for n in v.split(",")]
+    raw = [n for n in raw if n]
+    if not raw:
+        raise CliError("--agent needs a name (%s, all, detected)" % ", ".join(AGENT_CHOICES))
+    bad = [n for n in raw if n not in AGENT_CHOICES + ("all", "detected")]
+    if bad:
+        raise CliError("unknown agent %s; use %s, all or detected" % (", ".join(map(repr, bad)), ", ".join(AGENT_CHOICES)))
+    wanted = set()
+    for n in raw:
+        if n == "all":
+            wanted.update(AGENT_CHOICES)
+        elif n == "detected":
+            wanted.add("claude")
+            for name in agents.ADAPTERS:
+                try:
+                    if agents.load(name).detect():
+                        wanted.add(name)
+                except Exception:
+                    pass  # an adapter that can't load or check counts as not detected
+        else:
+            wanted.add(n)
+    return [n for n in AGENT_CHOICES if n in wanted]
+
+
+def _run_adapters(names, verb, python=None):
+    """install/uninstall each non-claude adapter; one line each. Returns the failure count."""
+    failed = 0
+    for name in names:
+        try:
+            mod = agents.load(name)
+            path, backup = mod.install(python) if verb == "install" else mod.uninstall()
+        except Exception as e:
+            failed += 1
+            print("error: %s %s failed: %s: %s" % (name, verb, type(e).__name__, e), file=sys.stderr)
+            continue
+        if verb == "install":
+            print("%s hooks installed in %s%s" % (name, path, (" (backup %s)" % backup) if backup else ""))
+            note = getattr(mod, "NOTE", "")
+            if note:
+                print("  note: " + " ".join(str(note).split()))
+        elif backup:
+            print("%s hooks removed from %s (backup %s)" % (name, path, backup))
+        else:
+            print("no %s hooks of ours in %s" % (name, path))
+    return failed
+
+
 def cmd_install(args):
     from lightthink import skills
 
-    path, backup = hooks_install.install(args.settings, args.python)
-    print("hooks installed in %s" % path)
-    if backup:
-        print("previous settings backed up to %s" % backup)
-    for event in hooks_install.EVENTS:
-        print("  %s -> hook.py %s" % (event, hooks_install.EVENTS[event]))
-    if not args.no_skills:
-        for label, folder, result in skills.install():
-            print("/%s for %s: %s (%s)" % (skills.NAME, label, result, folder))
-    print("Start a new Claude Code session (or restart the app) for the hooks to load.")
+    names = _selected_agents(args)
+    if "claude" in names:
+        path, backup = hooks_install.install(args.settings, args.python)
+        print("hooks installed in %s" % path)
+        if backup:
+            print("previous settings backed up to %s" % backup)
+        for event in hooks_install.EVENTS:
+            print("  %s -> hook.py %s" % (event, hooks_install.EVENTS[event]))
+        if not args.no_skills:
+            for label, folder, result in skills.install():
+                print("/%s for %s: %s (%s)" % (skills.NAME, label, result, folder))
+    others = [n for n in names if n != "claude"]
+    failed = _run_adapters(others, "install", args.python)
+    if "claude" in names:
+        print("Start a new Claude Code session (or restart the app) for the hooks to load.")
+    if len(others) > failed:
+        print("Restart the other tools (or start new sessions) for their hooks to load.")
     print("If you move or delete this folder later, the hooks stop doing anything; run `install` again.")
-    return 0
+    return 1 if failed else 0
 
 
 def cmd_uninstall(args):
     from lightthink import skills
 
-    path, backup = hooks_install.uninstall(args.settings)
-    print(("hooks removed from %s (backup %s)" % (path, backup)) if backup else "no hooks of ours in %s" % path)
-    for label, folder in skills.uninstall():
-        print("/%s removed from %s (%s)" % (skills.NAME, label, folder))
+    names = _selected_agents(args)
+    if "claude" in names:
+        path, backup = hooks_install.uninstall(args.settings)
+        print(("hooks removed from %s (backup %s)" % (path, backup)) if backup else "no hooks of ours in %s" % path)
+        for label, folder in skills.uninstall():
+            print("/%s removed from %s (%s)" % (skills.NAME, label, folder))
+    failed = _run_adapters([n for n in names if n != "claude"], "uninstall")
     cfg = config.load()
     if cfg.get("lights") and cfg["lights"].get("bridge") in cfg["bridges"]:
         try:
             effects.stop(_client(cfg, cfg["lights"]["bridge"]), cfg["lights"])
         except Exception:
             pass
+    return 1 if failed else 0
+
+
+def cmd_agents(args):
+    """List the AI tools lightthink can hook into."""
+    rows = [("claude", "Claude Code", "yes" if os.path.isdir(os.path.dirname(hooks_install.settings_path())) else "no",
+             hooks_install.settings_path())]
+    for name in agents.ADAPTERS:
+        try:
+            mod = agents.load(name)
+            rows.append((name, mod.LABEL, "yes" if mod.detect() else "no", mod.config_path()))
+        except Exception as e:
+            rows.append((name, "?", "?", "unavailable (%s: %s)" % (type(e).__name__, e)))
+    print("%-12s %-20s %-9s %s" % ("NAME", "LABEL", "DETECTED", "CONFIG"))
+    for row in rows:
+        print("%-12s %-20s %-9s %s" % row)
     return 0
 
 
@@ -405,6 +484,13 @@ def cmd_status(args):
                                                          len(lights["light_ids"])) if lights else "not set"))
     installed = hooks_install.is_installed(hooks_install.load())
     print("hooks:    %s" % (", ".join(sorted(installed)) or "not installed"))
+    for name in agents.ADAPTERS:
+        try:
+            events = agents.load(name).installed_events()
+            line = ("hooks: " + ", ".join(sorted(events))) if events else "not installed"
+        except Exception as e:  # a broken adapter must never break status
+            line = "unavailable (%s: %s)" % (type(e).__name__, e)
+        print("agents:   %s %s" % (name, line))
     return 0
 
 
@@ -501,16 +587,22 @@ def build_parser():
         s = sub.add_parser(verb, help="same as `switch %s --all`" % verb)
         s.set_defaults(fn=cmd_switch, state=verb, all=True, session=None)
 
-    s = sub.add_parser("install", help="add the hooks to Claude Code and the /lightthink command")
+    agent_help = ("tool to hook into: %s, all or detected; repeat or comma-separate "
+                  "(default: claude; --settings and --no-skills apply to claude only)" % ", ".join(AGENT_CHOICES))
+    s = sub.add_parser("install", help="add the hooks to Claude Code (or other tools with --agent) and the /lightthink command")
     s.add_argument("--settings", help="settings.json path (default: ~/.claude/settings.json)")
     s.add_argument("--python", help="python executable for the hooks (default: this one)")
     s.add_argument("--no-skills", action="store_true",
                    help="don't install the /lightthink command for Claude Code and Antigravity")
+    s.add_argument("--agent", action="append", metavar="NAME", help=agent_help)
     s.set_defaults(fn=cmd_install)
 
     s = sub.add_parser("uninstall", help="remove the hooks, the slash command, and stop any running effect")
     s.add_argument("--settings")
+    s.add_argument("--agent", action="append", metavar="NAME", help=agent_help)
     s.set_defaults(fn=cmd_uninstall)
+
+    sub.add_parser("agents", help="list the AI tools lightthink can hook into").set_defaults(fn=cmd_agents)
 
     s = sub.add_parser("test", help="run an effect now")
     s.add_argument("effect", choices=["alert", "think", "stop"])
